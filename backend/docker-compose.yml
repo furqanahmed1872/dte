@@ -1,0 +1,33 @@
+# Docker Compose for Admin-AEL Backend
+# Use: docker-compose up (dev) or docker-compose -f docker-compose.yml -f docker-compose.prod.yml up (prod)
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: admin-backend-local
+    container_name: admin-backend-local
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${BACKEND_HOST:-127.0.0.1}:${BACKEND_PORT:-${PORT}}:${PORT}"
+    command: bun src/server.ts
+
+  bae-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: admin-backend-local
+    container_name: admin-bae-worker-local
+    restart: unless-stopped
+    env_file:
+      - .env
+    command: bun src/worker.ts
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'bun src/worker.ts' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s

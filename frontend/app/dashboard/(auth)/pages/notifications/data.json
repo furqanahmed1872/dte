@@ -1,0 +1,79 @@
+[
+  {
+    "id": 1,
+    "title": "Pre-GES intake complete",
+    "description": "Riverside Holdings LLC (4B, 2025) is eligible for Phase 0 handoff.",
+    "type": "ticket",
+    "time": "20 minutes ago",
+    "status": "unread"
+  },
+  {
+    "id": 2,
+    "title": "Blocking documents missing",
+    "description": "Martin & Co. — Q2 bank statements are required before reconstruction can continue.",
+    "type": "message",
+    "time": "1 hour ago",
+    "status": "unread"
+  },
+  {
+    "id": 3,
+    "title": "CPA review required",
+    "description": "Delgado Family — client request package held pending CPA approval.",
+    "type": "team",
+    "time": "2 hours ago",
+    "status": "unread",
+    "user": {
+      "name": "Delgado Family"
+    },
+    "actions": [
+      {
+        "label": "Approve",
+        "variant": "outline"
+      },
+      {
+        "label": "Request changes",
+        "variant": "destructive"
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "title": "TaxDome request draft ready",
+    "description": "Riverside Holdings LLC — 2 client requests packaged and held for CPA sign-off.",
+    "type": "ticket",
+    "time": "3 hours ago",
+    "status": "read"
+  },
+  {
+    "id": 5,
+    "title": "Duplicate document flagged",
+    "description": "Meridian Consulting — prior-year return uploaded twice in document inventory.",
+    "type": "message",
+    "time": "5 hours ago",
+    "status": "read"
+  },
+  {
+    "id": 6,
+    "title": "Intake questionnaire submitted",
+    "description": "Chen Family Trust — base and service-line responses ready for normalization.",
+    "type": "message",
+    "time": "1 day ago",
+    "status": "read"
+  },
+  {
+    "id": 7,
+    "title": "Engagement moved to Phase 1",
+    "description": "Oakwood Properties — status updated to AWAITING_DOCUMENTS.",
+    "type": "ticket",
+    "time": "1 day ago",
+    "status": "read"
+  },
+  {
+    "id": 8,
+    "title": "Evidence classification complete",
+    "description": "Summit Retail Inc — all required and blocking documents classified.",
+    "type": "ticket",
+    "time": "2 days ago",
+    "status": "read"
+  }
+]

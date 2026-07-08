@@ -1,0 +1,71 @@
+# Development environment overrides (api-dev.peachstatecpa.com via Traefik)
+# Use: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: admin-backend-dev
+    container_name: admin-backend-dev
+    env_file:
+      - .env
+    environment:
+      # Explicit pass-through so compose reads backend/.env on the VPS (not only env_file mount).
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      BAE_LLM_MODEL_EXTRACTION: ${BAE_LLM_MODEL_EXTRACTION:-openai/gpt-4o-mini}
+      BAE_LLM_MODEL_CONTENT: ${BAE_LLM_MODEL_CONTENT:-openai/gpt-4o-mini}
+      OPENROUTER_HTTP_REFERER: ${OPENROUTER_HTTP_REFERER:-https://adminael.com}
+      OPENROUTER_APP_TITLE: ${OPENROUTER_APP_TITLE:-AEL BAE}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
+      BAE_LLM_TIMEOUT_MS: ${BAE_LLM_TIMEOUT_MS:-120000}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:3000/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.admin-backend-dev.rule: "Host(`api-dev.peachstatecpa.com`)"
+      traefik.http.routers.admin-backend-dev.entrypoints: "web"
+      traefik.http.services.admin-backend-dev.loadbalancer.server.port: "3000"
+    networks:
+      - traefik
+      - db_net
+
+  bae-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: admin-backend-dev
+    container_name: admin-bae-worker-dev
+    env_file:
+      - .env
+    environment:
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      BAE_LLM_MODEL_EXTRACTION: ${BAE_LLM_MODEL_EXTRACTION:-openai/gpt-4o-mini}
+      BAE_LLM_MODEL_CONTENT: ${BAE_LLM_MODEL_CONTENT:-openai/gpt-4o-mini}
+      OPENROUTER_HTTP_REFERER: ${OPENROUTER_HTTP_REFERER:-https://adminael.com}
+      OPENROUTER_APP_TITLE: ${OPENROUTER_APP_TITLE:-AEL BAE}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
+      BAE_LLM_TIMEOUT_MS: ${BAE_LLM_TIMEOUT_MS:-120000}
+    restart: unless-stopped
+    command: bun src/worker.ts
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'bun src/worker.ts' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    networks:
+      - traefik
+      - db_net
+
+networks:
+  traefik:
+    external: true
+  db_net:
+    external: true

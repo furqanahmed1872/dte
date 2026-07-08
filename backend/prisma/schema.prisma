@@ -1,0 +1,982 @@
+// DTE Brand Authority Engine (BAE) — Stage 1 Entity Schema
+// Source: Data Dictionary / Entity Architecture Spec + AKR Addendum
+// Target: PostgreSQL 15 (self-hosted)
+// Ticket: W01-BAE — 17 core entities + 7 AKR entities
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enum values: src/modules/bae/models/enums.ts (stored as TEXT, validated in application code).
+
+// ---------------------------------------------------------------------------
+// 17 Core Entities — Data Dictionary (BAE)
+// ---------------------------------------------------------------------------
+
+model User {
+  id               String          @id @default(uuid()) @db.Uuid
+  userName         String          @map("user_name")
+  roleType         String        @map("role_type")
+  permissionLevel  String @map("permission_level")
+  email            String          @unique
+  activeFlag       Boolean         @default(true) @map("active_flag")
+  password         String?
+  isEmailVerified  Boolean         @default(false) @map("is_email_verified")
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+
+  passwordResetToken          AdminPasswordResetToken?
+  topicsCreated              Topic[]              @relation("TopicCreatedBy")
+  approvalRecords            ApprovalRecord[]
+  mediaAssetsUploaded        MediaAsset[]         @relation("MediaAssetUploadedBy")
+  authoritySourcesReviewed   AuthoritySource[]    @relation("AuthoritySourceReviewer")
+  evidencePacketsReviewed    EvidencePacket[]     @relation("EvidencePacketReviewer")
+  citationRecordsReviewed    CitationRecord[]     @relation("CitationRecordReviewer")
+  confidenceClassifications  ConfidenceClassification[]
+  reviewCertifications       ReviewCertification[]
+  sourceFreshnessOwned       SourceFreshnessRecord[] @relation("FreshnessRefreshOwner")
+  lifecycleTransitionsTriggered ContentLifecycleEvent[]
+  sourceApprovalAudits       SourceApprovalAudit[]
+
+  contentVersionsCreated     ContentVersion[]     @relation("ContentVersionCreatedBy")
+  contentGenerationJobsRequested ContentGenerationJob[] @relation("ContentGenerationJobRequestedBy")
+
+  @@map("users")
+}
+
+model WorkflowState {
+  id                      String   @id @default(uuid()) @db.Uuid
+  workflowName            String   @map("workflow_name")
+  workflowStage           String   @map("workflow_stage")
+  statusColor             String?  @map("status_color")
+  escalationRequiredFlag  Boolean  @default(false) @map("escalation_required_flag")
+  approvalRequiredFlag    Boolean  @default(false) @map("approval_required_flag")
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  contentAssets ContentAsset[]
+
+  @@unique([workflowName, workflowStage])
+  @@index([workflowStage])
+  @@map("workflow_states")
+}
+
+model Campaign {
+  id                    String         @id @default(uuid()) @db.Uuid
+  campaignName          String         @map("campaign_name")
+  campaignType          String   @map("campaign_type")
+  campaignObjective     String?        @map("campaign_objective")
+  startDate             DateTime?      @map("start_date") @db.Date
+  endDate               DateTime?      @map("end_date") @db.Date
+  campaignStatus        String @map("campaign_status")
+  targetAudience        String?        @map("target_audience")
+  associatedServiceLine String?        @map("associated_service_line")
+  createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  contentAssets ContentAsset[]
+  ctas          Cta[]
+  destinations  Destination[]
+  topicLinks    TopicCampaign[]
+
+  @@index([campaignStatus])
+  @@map("campaigns")
+}
+
+model Source {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  businessKey           String?                @unique @map("business_key")
+  sourceName            String                 @map("source_name")
+  sourceType            String             @map("source_type")
+  sourceUrl             String?                @map("source_url")
+  primaryUrl            String?                @map("primary_url")
+  sourceClassification  String?                @map("source_classification")
+  sourceReliabilityLevel String @map("source_reliability_level")
+  sourceSummary         String?                @map("source_summary")
+  // Registry fields — DTE Approved Source Registry Matrix
+  sourceTier            String?                @map("source_tier")
+  approvalState         String?                @map("approval_state")
+  riskLevel             String?                @map("risk_level")
+  domainUse             String?                @map("domain_use")
+  freshnessCadence      String?                @map("freshness_cadence")
+  permittedUse          String?                @map("permitted_use") @db.Text
+  prohibitedUse         String?                @map("prohibited_use") @db.Text
+  lastReviewedAt        DateTime?              @map("last_reviewed_at") @db.Timestamptz
+  lastCheckedAt         DateTime?              @map("last_checked_at") @db.Timestamptz
+  // AKR Addendum §11 — extensions to existing Source entity
+  jurisdictionScope     String?     @map("jurisdiction_scope")
+  freshnessStatus       String?       @map("freshness_status")
+  contradictionStatus   String?   @default("NOT_REVIEWED") @map("contradiction_status")
+  useRestriction        String?                @map("use_restriction")
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+
+  authoritySource       AuthoritySource?
+  topicLinks            TopicSource[]
+  topicsPrimary         Topic[]         @relation("TopicPrimarySource")
+  fetchLogs             SourceFetchLog[]
+  approvalAudits        SourceApprovalAudit[]
+
+  @@index([sourceType])
+  @@index([sourceReliabilityLevel])
+  @@index([sourceTier])
+  @@index([approvalState])
+  @@map("sources")
+}
+
+model Topic {
+  id                  String      @id @default(uuid()) @db.Uuid
+  topicTitle          String      @map("topic_title")
+  topicType           String      @map("topic_type")
+  sourceReferenceId   String?     @map("source_reference_id") @db.Uuid
+  sourceUrl           String?     @map("source_url")
+  topicSummary        String?     @map("topic_summary")
+  financialRelevance  String?     @map("financial_relevance")
+  suggestedAngle      String?     @map("suggested_angle")
+  targetAudience      String?     @map("target_audience")
+  authorityScore      Decimal?    @map("authority_score") @db.Decimal(5, 2)
+  seoScore            Decimal?    @map("seo_score") @db.Decimal(5, 2)
+  urgencyScore        Decimal?    @map("urgency_score") @db.Decimal(5, 2)
+  status              String
+  // Content lifecycle control-state overlay (Blocked/Escalated/Hold) — sits on top of
+  // `status` rather than replacing it, so the underlying lifecycle position is preserved.
+  controlState        String?     @map("control_state")
+  controlStateReason  String?     @map("control_state_reason")
+  priorState          String?     @map("prior_state")
+  sourceOrigin        String?     @map("source_origin")
+  sourceReliability   String? @map("source_reliability")
+  topicCategories            String[]  @default([]) @map("topic_categories")
+  intakeClassificationStatus String?   @map("intake_classification_status")
+  classificationReason       String?   @map("classification_reason")
+  categoryConfidence         Decimal?  @map("category_confidence") @db.Decimal(4, 3)
+  createdById         String?     @map("created_by") @db.Uuid
+  createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  primarySource   Source?         @relation("TopicPrimarySource", fields: [sourceReferenceId], references: [id])
+  createdBy       User?           @relation("TopicCreatedBy", fields: [createdById], references: [id])
+  contentAssets   ContentAsset[]
+  evidencePackets EvidencePacket[]
+  sourceLinks     TopicSource[]
+  campaignLinks   TopicCampaign[]
+  lifecycleEvents ContentLifecycleEvent[]
+  fetchLogs       SourceFetchLog[]
+  generationJobs  ContentGenerationJob[]
+
+  @@index([status])
+  @@index([controlState])
+  @@index([createdAt])
+  @@map("topics")
+}
+
+/// Immutable audit trail of every content lifecycle transition (Rule 4 — full
+/// traceability). Written exclusively by ContentLifecycleService; never updated or
+/// deleted.
+model ContentLifecycleEvent {
+  id                String   @id @default(uuid()) @db.Uuid
+  topicId           String   @map("topic_id") @db.Uuid
+  fromState         String   @map("from_state")
+  toState           String   @map("to_state")
+  triggeredByType   String   @map("triggered_by_type")
+  triggeredByUserId String?  @map("triggered_by_user_id") @db.Uuid
+  triggeredByAgent  String?  @map("triggered_by_agent")
+  reason            String?
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  topic           Topic @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  triggeredByUser User? @relation(fields: [triggeredByUserId], references: [id])
+
+  @@index([topicId])
+  @@index([toState])
+  @@index([createdAt])
+  @@map("content_lifecycle_events")
+}
+
+model TopicSource {
+  topicId   String @map("topic_id") @db.Uuid
+  sourceId  String @map("source_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  topic  Topic  @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  source Source @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@id([topicId, sourceId])
+  @@map("topic_sources")
+}
+
+model TopicCampaign {
+  topicId    String @map("topic_id") @db.Uuid
+  campaignId String @map("campaign_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  topic    Topic    @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+
+  @@id([topicId, campaignId])
+  @@map("topic_campaigns")
+}
+
+model Destination {
+  id                    String            @id @default(uuid()) @db.Uuid
+  destinationType       String   @map("destination_type")
+  destinationName       String            @map("destination_name")
+  destinationUrl        String            @map("destination_url")
+  destinationStatus     String @map("destination_status")
+  associatedServiceLine String?           @map("associated_service_line")
+  seoCluster            String?           @map("seo_cluster")
+  campaignId            String?           @map("campaign_id") @db.Uuid
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  campaign       Campaign?       @relation(fields: [campaignId], references: [id])
+  ctas           Cta[]
+  contentAssets  ContentAsset[]
+  platformPacks  PlatformPack[]
+  analyticsEvents AnalyticsEvent[]
+
+  @@index([destinationStatus])
+  @@map("destinations")
+}
+
+model Cta {
+  id               String    @id @default(uuid()) @db.Uuid
+  ctaText          String    @map("cta_text")
+  ctaType          String   @map("cta_type")
+  ctaObjective     String?   @map("cta_objective")
+  destinationId    String    @map("destination_id") @db.Uuid
+  campaignId       String?   @map("campaign_id") @db.Uuid
+  trackingCode     String?   @map("tracking_code")
+  riskLevel        String @map("risk_level")
+  approvalRequired Boolean   @default(false) @map("approval_required")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  destination   Destination    @relation(fields: [destinationId], references: [id])
+  campaign      Campaign?      @relation(fields: [campaignId], references: [id])
+  contentAssets ContentAsset[]
+  platformPacks PlatformPack[]
+
+  @@index([trackingCode])
+  @@map("ctas")
+}
+
+model ContentAsset {
+  id                 String      @id @default(uuid()) @db.Uuid
+  topicId            String      @map("topic_id") @db.Uuid
+  campaignId         String?     @map("campaign_id") @db.Uuid
+  contentType        String @map("content_type")
+  contentTitle       String      @map("content_title")
+  contentSummary     String?     @map("content_summary")
+  contentBody        String?     @map("content_body")
+  heroImageUrl       String?     @map("hero_image_url")
+  platformStrategy   String?     @map("platform_strategy")
+  toneClassification String?     @map("tone_classification")
+  ctaId              String?     @map("cta_id") @db.Uuid
+  destinationId      String?     @map("destination_id") @db.Uuid
+  workflowStateId    String?     @map("workflow_state_id") @db.Uuid
+  riskLevel          String   @map("risk_level")
+  approvalRequired   Boolean     @default(true) @map("approval_required")
+  versionNumber      Int         @default(1) @map("version_number")
+  archivedFlag       Boolean     @default(false) @map("archived_flag")
+  // AKR Addendum §11
+  evidencePacketId   String?     @map("evidence_packet_id") @db.Uuid
+  claimMapId         String?     @map("claim_map_id")
+  blockAttributions  Json?       @map("block_attributions")
+  webinarDeliveryPack Json?      @map("webinar_delivery_pack")
+  workPacketId       String?     @map("work_packet_id")
+  workPacketData     Json?       @map("work_packet_data")
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  topic           Topic            @relation(fields: [topicId], references: [id])
+  campaign        Campaign?        @relation(fields: [campaignId], references: [id])
+  cta             Cta?             @relation(fields: [ctaId], references: [id])
+  destination     Destination?     @relation(fields: [destinationId], references: [id])
+  workflowState   WorkflowState?   @relation(fields: [workflowStateId], references: [id])
+  evidencePacket  EvidencePacket?  @relation(fields: [evidencePacketId], references: [id])
+  platformPacks   PlatformPack[]
+  approvalRecords ApprovalRecord[]
+  analyticsEvents AnalyticsEvent[]
+  originatingLeads Lead[]
+  contentVersions  ContentVersion[]
+  imageMetas       ContentAssetImageMeta[]
+
+  @@index([topicId])
+  @@index([workflowStateId])
+  @@index([archivedFlag])
+  @@map("content_assets")
+}
+
+model ContentAssetImageMeta {
+  id            String   @id @default(uuid()) @db.Uuid
+  contentAssetId String  @map("content_asset_id") @db.Uuid
+  versionNumber Int      @map("version_number")
+  placementKey  String?  @map("placement_key")
+  sectionHeading String? @map("section_heading")
+  imageUrl      String   @map("image_url")
+  altText       String   @map("alt_text")
+  description   String?  @map("description")
+  tags          String[] @default([])
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  contentAsset ContentAsset @relation(fields: [contentAssetId], references: [id], onDelete: Cascade)
+
+  @@index([contentAssetId, versionNumber])
+  @@index([contentAssetId, versionNumber, sortOrder])
+  @@map("content_asset_image_meta")
+}
+
+model ContentVersion {
+  id                  String   @id @default(uuid()) @db.Uuid
+  contentAssetId      String   @map("content_asset_id") @db.Uuid
+  versionNumber       Int      @map("version_number")
+  contentTitle        String   @map("content_title")
+  contentSummary      String?  @map("content_summary")
+  contentBody         String   @map("content_body")
+  blockAttributions   Json?    @map("block_attributions")
+  webinarDeliveryPack Json?    @map("webinar_delivery_pack")
+  workPacketData      Json?    @map("work_packet_data")
+  changeType          String   @map("change_type")
+  changeNote          String?  @map("change_note")
+  sourceVersionNumber Int?     @map("source_version_number")
+  createdById         String?  @map("created_by_id") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  contentAsset ContentAsset @relation(fields: [contentAssetId], references: [id], onDelete: Cascade)
+  createdBy    User?        @relation("ContentVersionCreatedBy", fields: [createdById], references: [id])
+
+  @@unique([contentAssetId, versionNumber])
+  @@index([contentAssetId])
+  @@map("content_versions")
+}
+
+model ContentGenerationJob {
+  id                 String    @id @default(uuid()) @db.Uuid
+  jobType            String    @map("job_type")
+  topicId            String?   @map("topic_id") @db.Uuid
+  contentAssetId     String?   @map("content_asset_id") @db.Uuid
+  requestedById      String?   @map("requested_by_id") @db.Uuid
+  status             String
+  currentStep        String    @map("current_step")
+  payload            Json      @default("{}")
+  result             Json?
+  evidencePacketId   String?   @map("evidence_packet_id") @db.Uuid
+  workPacketId       String?   @map("work_packet_id")
+  warnings           Json      @default("[]")
+  errorMessage       String?   @map("error_message")
+  attemptCount       Int       @default(0) @map("attempt_count")
+  lastHeartbeatAt    DateTime? @map("last_heartbeat_at") @db.Timestamptz
+  startedAt          DateTime? @map("started_at") @db.Timestamptz
+  finishedAt         DateTime? @map("finished_at") @db.Timestamptz
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  topic       Topic? @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  requestedBy User?  @relation("ContentGenerationJobRequestedBy", fields: [requestedById], references: [id])
+
+  @@index([topicId, status])
+  @@index([jobType, status])
+  @@index([status, lastHeartbeatAt])
+  @@index([createdAt(sort: Desc)])
+  @@map("content_generation_jobs")
+}
+
+model MediaAsset {
+  id                String              @id @default(uuid()) @db.Uuid
+  assetType         String           @map("asset_type")
+  assetName         String              @map("asset_name")
+  assetLocation     String              @map("asset_location")
+  approvalStatus    String @map("approval_status")
+  usageRestriction  String?             @map("usage_restriction")
+  uploadedById      String?             @map("uploaded_by") @db.Uuid
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  uploadedBy          User?          @relation("MediaAssetUploadedBy", fields: [uploadedById], references: [id])
+  platformPacksImage  PlatformPack[] @relation("PlatformPackImage")
+  platformPacksVideo  PlatformPack[] @relation("PlatformPackVideo")
+
+  @@index([approvalStatus])
+  @@map("media_assets")
+}
+
+model PlatformPack {
+  id              String          @id @default(uuid()) @db.Uuid
+  contentId       String          @map("content_id") @db.Uuid
+  platformName    String    @map("platform_name")
+  platformCopy    String?         @map("platform_copy")
+  imageAssetId    String?         @map("image_asset_id") @db.Uuid
+  videoAssetId    String?         @map("video_asset_id") @db.Uuid
+  ctaId           String?         @map("cta_id") @db.Uuid
+  destinationId   String?         @map("destination_id") @db.Uuid
+  scheduleStatus  String  @map("schedule_status")
+  publishStatus   String   @map("publish_status")
+  scheduledAt     DateTime?       @map("scheduled_at") @db.Timestamptz
+  publishedAt     DateTime?       @map("published_at") @db.Timestamptz
+  platformUrl     String?         @map("platform_url")
+  papIngestId     String?         @map("pap_ingest_id") @db.Uuid
+  analyticsStatus String @map("analytics_status")
+  schedulerLastAttemptAt DateTime? @map("scheduler_last_attempt_at") @db.Timestamptz
+  schedulerAttemptCount  Int       @default(0) @map("scheduler_attempt_count")
+  schedulerLastError     String?   @map("scheduler_last_error")
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+
+  contentAsset      ContentAsset       @relation(fields: [contentId], references: [id])
+  imageAsset        MediaAsset?        @relation("PlatformPackImage", fields: [imageAssetId], references: [id])
+  videoAsset        MediaAsset?        @relation("PlatformPackVideo", fields: [videoAssetId], references: [id])
+  cta               Cta?               @relation(fields: [ctaId], references: [id])
+  destination       Destination?       @relation(fields: [destinationId], references: [id])
+  approvalRecords   ApprovalRecord[]
+  publicationRecords PublicationRecord[]
+  analyticsEvents   AnalyticsEvent[]
+
+  @@index([contentId])
+  @@index([publishStatus])
+  @@index([scheduledAt])
+  @@index([scheduleStatus, publishStatus, scheduledAt])
+  @@index([papIngestId])
+  @@map("platform_packs")
+}
+
+model PendingPublishContent {
+  id               String   @id @default(uuid()) @db.Uuid
+  platformPackId   String   @unique @map("platform_pack_id") @db.Uuid
+  contentAssetId   String   @map("content_asset_id") @db.Uuid
+  platformName     String   @map("platform_name")
+  title            String
+  body             String
+  ctaText          String   @map("cta_text")
+  destinationUrl   String   @map("destination_url")
+  trackingCode     String?  @map("tracking_code")
+  approvalId       String?  @map("approval_id") @db.Uuid
+  evidencePacketId String?  @map("evidence_packet_id") @db.Uuid
+  ingestStatus     String   @default("PENDING") @map("ingest_status")
+  ingestedAt       DateTime @default(now()) @map("ingested_at") @db.Timestamptz
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([ingestStatus])
+  @@index([contentAssetId])
+  @@map("pending_publish_contents")
+}
+
+model ApprovalRecord {
+  id                   String         @id @default(uuid()) @db.Uuid
+  contentId            String         @map("content_id") @db.Uuid
+  platformPackId       String?        @map("platform_pack_id") @db.Uuid
+  approverUserId       String?        @map("approver_user_id") @db.Uuid
+  approvalStatus       String @map("approval_status")
+  approvalNotes        String?        @map("approval_notes")
+  revisionRequiredFlag Boolean        @default(false) @map("revision_required_flag")
+  approvedVersion      Int?           @map("approved_version")
+  approvedAt           DateTime?      @map("approved_at") @db.Timestamptz
+  // AKR Addendum §11
+  evidencePacketId     String?        @map("evidence_packet_id") @db.Uuid
+  releaseSupportStatus String? @map("release_support_status")
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  contentAsset    ContentAsset    @relation(fields: [contentId], references: [id])
+  platformPack    PlatformPack?   @relation(fields: [platformPackId], references: [id])
+  approver        User?           @relation(fields: [approverUserId], references: [id])
+  evidencePacket  EvidencePacket? @relation(fields: [evidencePacketId], references: [id])
+  publicationRecords PublicationRecord[]
+  reviewCertifications ReviewCertification[]
+
+  @@index([contentId])
+  @@index([approvalStatus])
+  @@map("approval_records")
+}
+
+model PublicationRecord {
+  id                  String        @id @default(uuid()) @db.Uuid
+  platformPackId      String        @map("platform_pack_id") @db.Uuid
+  platformName        String  @map("platform_name")
+  publishStatus       String @map("publish_status")
+  publishedAt         DateTime?     @map("published_at") @db.Timestamptz
+  schedulerReference  String?       @map("scheduler_reference")
+  platformPostUrl     String?       @map("platform_post_url")
+  errorStatus         String?       @map("error_status")
+  retryStatus         String?       @map("retry_status")
+  archivedFlag        Boolean       @default(false) @map("archived_flag")
+  // AKR Addendum §11 — replay metadata
+  evidencePacketId    String?       @map("evidence_packet_id") @db.Uuid
+  approvalId          String?       @map("approval_id") @db.Uuid
+  replayMetadata      Json?         @map("replay_metadata")
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  platformPack   PlatformPack    @relation(fields: [platformPackId], references: [id])
+  evidencePacket EvidencePacket? @relation(fields: [evidencePacketId], references: [id])
+  approval       ApprovalRecord? @relation(fields: [approvalId], references: [id])
+
+  @@index([platformPackId])
+  @@index([publishStatus])
+  @@map("publication_records")
+}
+
+model AnalyticsEvent {
+  id                 String             @id @default(uuid()) @db.Uuid
+  contentId          String?            @map("content_id") @db.Uuid
+  platformPackId     String?            @map("platform_pack_id") @db.Uuid
+  eventType          String @map("event_type")
+  eventSource        String?            @map("event_source")
+  metricValue        Decimal?           @map("metric_value") @db.Decimal(18, 4)
+  eventTimestamp     DateTime           @map("event_timestamp") @db.Timestamptz
+  sessionIdentifier  String?            @map("session_identifier")
+  trackingReference  String?            @map("tracking_reference")
+  destinationId      String?            @map("destination_id") @db.Uuid
+  // AKR Addendum §11
+  evidencePacketId   String?            @map("evidence_packet_id") @db.Uuid
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  contentAsset   ContentAsset?   @relation(fields: [contentId], references: [id])
+  platformPack   PlatformPack?   @relation(fields: [platformPackId], references: [id])
+  destination    Destination?    @relation(fields: [destinationId], references: [id])
+  evidencePacket EvidencePacket? @relation(fields: [evidencePacketId], references: [id])
+
+  @@index([eventType])
+  @@index([eventTimestamp])
+  @@index([contentId])
+  @@map("analytics_events")
+}
+
+model Lead {
+  id                   String     @id @default(uuid()) @db.Uuid
+  leadSource           String     @map("lead_source")
+  originatingContentId String?    @map("originating_content_id") @db.Uuid
+  originatingPlatform  String?    @map("originating_platform")
+  originatingCta       String?    @map("originating_cta")
+  leadName             String?    @map("lead_name")
+  leadEmail            String?    @map("lead_email")
+  leadPhone            String?    @map("lead_phone")
+  serviceInterest      String?    @map("service_interest")
+  leadStatus           String @map("lead_status")
+  crmReferenceId       String?    @map("crm_reference_id")
+  description          String?    @map("description")
+  createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  originatingContent ContentAsset?  @relation(fields: [originatingContentId], references: [id])
+  consultations      Consultation[]
+
+  @@index([leadStatus])
+  @@index([leadEmail])
+  @@map("leads")
+}
+
+model Consultation {
+  id                 String             @id @default(uuid()) @db.Uuid
+  leadId             String             @map("lead_id") @db.Uuid
+  consultationType   String   @map("consultation_type")
+  consultationDate   DateTime?          @map("consultation_date") @db.Timestamptz
+  consultationStatus String @map("consultation_status")
+  serviceInterest    String?            @map("service_interest")
+  assignedOwner      String?            @map("assigned_owner")
+  notes              String?
+  outcomeStatus      String?     @map("outcome_status")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  lead Lead @relation(fields: [leadId], references: [id])
+
+  @@index([leadId])
+  @@index([consultationStatus])
+  @@map("consultations")
+}
+
+model ErrorEventLog {
+  id                String                    @id @default(uuid()) @db.Uuid
+  relatedEntityType String                    @map("related_entity_type")
+  relatedEntityId   String                    @map("related_entity_id") @db.Uuid
+  errorType         String                    @map("error_type")
+  errorMessage      String                    @map("error_message")
+  recoveryStatus    String            @map("recovery_status")
+  // AKR Addendum §11 — failure classifications
+  failureClassification String? @map("failure_classification")
+  escalationSeverity    String?       @map("escalation_severity")
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz
+  resolvedAt        DateTime?                 @map("resolved_at") @db.Timestamptz
+
+  @@index([relatedEntityType, relatedEntityId])
+  @@index([recoveryStatus])
+  @@index([failureClassification])
+  @@map("error_event_logs")
+}
+
+model KpiSnapshot {
+  id             String   @id @default(uuid()) @db.Uuid
+  snapshotPeriod String   @map("snapshot_period")
+  kpiCategory    String   @map("kpi_category")
+  metricName     String   @map("metric_name")
+  metricValue    Decimal  @map("metric_value") @db.Decimal(18, 4)
+  metricSource   String?  @map("metric_source")
+  generatedAt    DateTime @map("generated_at") @db.Timestamptz
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([snapshotPeriod])
+  @@index([kpiCategory, metricName])
+  @@map("kpi_snapshots")
+}
+
+// ---------------------------------------------------------------------------
+// 7 AKR Entities — Authority Knowledge Repository Addendum
+// ---------------------------------------------------------------------------
+
+model AuthoritySource {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  businessKey           String                 @unique @map("business_key")
+  sourceId              String                 @unique @map("source_id") @db.Uuid
+  sourceName            String                 @map("source_name")
+  sourceType            String                 @map("source_type")
+  authorityLevel        String         @map("authority_level")
+  sourceReliabilityLevel String @map("source_reliability_level")
+  jurisdictionScope     String      @map("jurisdiction_scope")
+  publicationDate       DateTime?              @map("publication_date") @db.Date
+  freshnessDate         DateTime               @map("freshness_date") @db.Date
+  retrievalReference    String                 @map("retrieval_reference")
+  sourceSummary         String                 @map("source_summary")
+  sourceUseRestriction  String                 @map("source_use_restriction")
+  contradictionStatus   String    @default("NOT_REVIEWED") @map("contradiction_status")
+  reviewerReferenceId   String?                @map("reviewer_reference") @db.Uuid
+  workflowState         String       @map("workflow_state")
+  approvalState         String          @map("approval_state")
+  synchronizationState  String   @map("synchronization_state")
+  createdBy             String?                @map("created_by") @db.Uuid
+  updatedBy             String?                @map("updated_by") @db.Uuid
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+
+  source              Source                    @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  reviewer            User?                     @relation("AuthoritySourceReviewer", fields: [reviewerReferenceId], references: [id])
+  evidencePacketLinks EvidencePacketAuthoritySource[]
+  citationRecords     CitationRecord[]
+  jurisdictionClassifications JurisdictionClassification[]
+  freshnessRecords    SourceFreshnessRecord[]
+  fetchLogs           SourceFetchLog[]
+
+  @@index([authorityLevel])
+  @@index([workflowState])
+  @@index([approvalState])
+  @@map("authority_sources")
+}
+
+model EvidencePacket {
+  id                      String              @id @default(uuid()) @db.Uuid
+  businessKey             String              @unique @map("business_key")
+  runtimePacketId         String              @map("runtime_packet_id")
+  topicId                 String?             @map("topic_id") @db.Uuid
+  topicIntakeId           String?             @map("topic_intake_id")
+  sourceIntakeIds         String[]            @default([]) @map("source_intake_ids")
+  contentId               String?             @map("content_id")
+  evidencePacketType      String  @map("evidence_packet_type")
+  authorityLevelSummary   String              @map("authority_level_summary")
+  confidenceClassification String    @map("confidence_classification")
+  jurisdictionScope       String   @map("jurisdiction_scope")
+  freshnessStatus         String     @map("freshness_status")
+  claimUseBoundary        String              @map("claim_use_boundary")
+  contradictionStatus     String @default("NOT_REVIEWED") @map("contradiction_status")
+  reviewRequiredFlag      Boolean             @default(false) @map("review_required_flag")
+  reviewerReferenceId     String?             @map("reviewer_reference") @db.Uuid
+  workflowState           String    @map("workflow_state")
+  approvalState           String       @map("approval_state")
+  synchronizationState    String @map("synchronization_state")
+  versionReference        String              @map("version_reference")
+  replayMetadata          Json                @map("replay_metadata")
+  isActive                Boolean             @default(true) @map("is_active")
+  createdBy               String?             @map("created_by") @db.Uuid
+  updatedBy               String?             @map("updated_by") @db.Uuid
+  createdAt               DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt               DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  topic                   Topic?              @relation(fields: [topicId], references: [id])
+  reviewer                User?               @relation("EvidencePacketReviewer", fields: [reviewerReferenceId], references: [id])
+  authoritySourceLinks    EvidencePacketAuthoritySource[]
+  contentAssets           ContentAsset[]
+  citationRecords         CitationRecord[]
+  confidenceClassifications ConfidenceClassification[]
+  jurisdictionClassifications JurisdictionClassification[]
+  reviewCertifications    ReviewCertification[]
+  approvalRecords         ApprovalRecord[]
+  publicationRecords      PublicationRecord[]
+  analyticsEvents         AnalyticsEvent[]
+
+  @@index([topicId])
+  @@index([workflowState])
+  @@index([confidenceClassification])
+  @@index([freshnessStatus])
+  @@map("evidence_packets")
+}
+
+model EvidencePacketAuthoritySource {
+  evidencePacketId  String @map("evidence_packet_id") @db.Uuid
+  authoritySourceId String @map("authority_source_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  evidencePacket  EvidencePacket  @relation(fields: [evidencePacketId], references: [id], onDelete: Restrict)
+  authoritySource AuthoritySource @relation(fields: [authoritySourceId], references: [id], onDelete: Restrict)
+
+  @@id([evidencePacketId, authoritySourceId])
+  @@map("evidence_packet_authority_sources")
+}
+
+model CitationRecord {
+  id                   String             @id @default(uuid()) @db.Uuid
+  businessKey          String             @unique @map("business_key")
+  evidencePacketId     String             @map("evidence_packet_id") @db.Uuid
+  authoritySourceId    String             @map("authority_source_id") @db.Uuid
+  sourceFetchLogId     String?            @map("source_fetch_log_id") @db.Uuid
+  claimId              String?            @map("claim_id")
+  claimMapId           String?            @map("claim_map_id")
+  citationType         String       @map("citation_type")
+  supportSufficiency   String @map("support_sufficiency")
+  sourceExcerptSummary String             @map("source_excerpt_summary")
+  reviewerReferenceId  String             @map("reviewer_reference") @db.Uuid
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  evidencePacket  EvidencePacket  @relation(fields: [evidencePacketId], references: [id], onDelete: Restrict)
+  authoritySource AuthoritySource @relation(fields: [authoritySourceId], references: [id], onDelete: Restrict)
+  sourceFetchLog  SourceFetchLog? @relation(fields: [sourceFetchLogId], references: [id], onDelete: SetNull)
+  reviewer        User            @relation("CitationRecordReviewer", fields: [reviewerReferenceId], references: [id])
+
+  @@index([evidencePacketId])
+  @@index([supportSufficiency])
+  @@index([sourceFetchLogId])
+  @@map("citation_records")
+}
+
+model ConfidenceClassification {
+  id               String          @id @default(uuid()) @db.Uuid
+  businessKey      String          @unique @map("business_key")
+  evidencePacketId String          @map("evidence_packet_id") @db.Uuid
+  confidenceLevel  String @map("confidence_level")
+  confidenceBasis  String          @map("confidence_basis")
+  claimUseEffect   String  @map("claim_use_effect")
+  reviewerReferenceId String?      @map("reviewer_reference") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  evidencePacket EvidencePacket @relation(fields: [evidencePacketId], references: [id], onDelete: Restrict)
+  reviewer       User?          @relation(fields: [reviewerReferenceId], references: [id])
+
+  @@index([evidencePacketId])
+  @@map("confidence_classifications")
+}
+
+model JurisdictionClassification {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  businessKey           String                  @unique @map("business_key")
+  authoritySourceId     String?                 @map("authority_source_id") @db.Uuid
+  evidencePacketId      String?                 @map("evidence_packet_id") @db.Uuid
+  jurisdictionType      String       @map("jurisdiction_type")
+  jurisdictionDetail    String?                 @map("jurisdiction_detail")
+  jurisdictionClaimAllowed String @map("jurisdiction_claim_allowed")
+  createdAt             DateTime                @default(now()) @map("created_at") @db.Timestamptz
+
+  authoritySource AuthoritySource? @relation(fields: [authoritySourceId], references: [id], onDelete: Restrict)
+  evidencePacket  EvidencePacket?  @relation(fields: [evidencePacketId], references: [id], onDelete: Restrict)
+
+  @@index([jurisdictionType])
+  @@map("jurisdiction_classifications")
+}
+
+model SourceFreshnessRecord {
+  id                String          @id @default(uuid()) @db.Uuid
+  businessKey       String          @unique @map("business_key")
+  authoritySourceId String          @map("authority_source_id") @db.Uuid
+  freshnessDate     DateTime        @map("freshness_date") @db.Date
+  freshnessStatus   String @map("freshness_status")
+  reviewDueDate     DateTime?       @map("review_due_date") @db.Date
+  refreshOwnerId    String?         @map("refresh_owner") @db.Uuid
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+
+  authoritySource AuthoritySource @relation(fields: [authoritySourceId], references: [id], onDelete: Restrict)
+  refreshOwner    User?           @relation("FreshnessRefreshOwner", fields: [refreshOwnerId], references: [id])
+
+  @@index([authoritySourceId])
+  @@index([freshnessStatus])
+  @@map("source_freshness_records")
+}
+
+model ReviewCertification {
+  id               String         @id @default(uuid()) @db.Uuid
+  businessKey      String         @unique @map("business_key")
+  evidencePacketId String         @map("evidence_packet_id") @db.Uuid
+  reviewerUserId   String         @map("reviewer_user_id") @db.Uuid
+  reviewScope      String    @map("review_scope")
+  reviewDecision   String @map("review_decision")
+  reviewNotes      String         @map("review_notes")
+  approvalReferenceId String?     @map("approval_reference") @db.Uuid
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  evidencePacket EvidencePacket @relation(fields: [evidencePacketId], references: [id], onDelete: Restrict)
+  reviewer       User           @relation(fields: [reviewerUserId], references: [id])
+  approval       ApprovalRecord? @relation(fields: [approvalReferenceId], references: [id])
+
+  @@index([evidencePacketId])
+  @@index([reviewDecision])
+  @@map("review_certifications")
+}
+
+// ---------------------------------------------------------------------------
+// BAE 02 — Source Intelligence (registry provenance + approval audit)
+// ---------------------------------------------------------------------------
+
+model SourceFetchLog {
+  id                  String   @id @default(uuid()) @db.Uuid
+  topicId             String   @map("topic_id") @db.Uuid
+  sourceId            String   @map("source_id") @db.Uuid
+  authoritySourceId   String?  @map("authority_source_id") @db.Uuid
+  businessKey         String   @map("business_key")
+  fetchUrl            String   @map("fetch_url")
+  contentType         String   @map("content_type")
+  parserUsed          String?  @map("parser_used")
+  excerptText         String?  @map("excerpt_text") @db.Text
+  rawPayload          Json?    @map("raw_payload")
+  contentHash         String?  @map("content_hash")
+  fetchedAt           DateTime @default(now()) @map("fetched_at") @db.Timestamptz
+  fetchStatus         String   @map("fetch_status")
+  httpStatus          Int?     @map("http_status")
+  errorMessage        String?  @map("error_message") @db.Text
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  topic           Topic            @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  source          Source           @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  authoritySource AuthoritySource? @relation(fields: [authoritySourceId], references: [id], onDelete: SetNull)
+  citationRecords CitationRecord[]
+
+  @@index([topicId])
+  @@index([sourceId])
+  @@index([businessKey])
+  @@index([fetchedAt])
+  @@index([fetchStatus])
+  @@map("source_fetch_logs")
+}
+
+model SourceApprovalAudit {
+  id        String   @id @default(uuid()) @db.Uuid
+  sourceId  String   @map("source_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  fromState String   @map("from_state")
+  toState   String   @map("to_state")
+  reason    String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  source Source @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([sourceId])
+  @@index([createdAt])
+  @@map("source_approval_audits")
+}
+
+// ---------------------------------------------------------------------------
+// Admin panel + PAP form ingestion (merged from Admin-AEL)
+// ---------------------------------------------------------------------------
+
+model AdminPasswordResetToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @unique @map("user_id") @db.Uuid
+  otp       String
+  purpose   String   @default("password-reset")
+  expiresAt DateTime @map("expires_at")
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("admin_password_reset_tokens")
+}
+
+/// Inbound lead captured from PAP forms (contact, articles, etc.)
+model InboundLead {
+  id              String   @id @default(uuid()) @db.Uuid
+  fullName        String   @map("full_name")
+  email           String
+  phone           String
+  companyName     String?  @map("company_name")
+  serviceInterest String?  @map("service_interest")
+  message         String?  @db.Text
+  /// Form origin e.g. "contact", "article-service-line-4a"
+  source          String
+  emailConsent    Boolean  @default(false) @map("email_consent")
+  smsConsent      Boolean  @default(false) @map("sms_consent")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([email])
+  @@index([source])
+  @@index([createdAt])
+  @@map("inbound_leads")
+}
+
+/// Calendly booking received via webhook (website embed → invitee.created / invitee.canceled)
+model CalendlyBooking {
+  id                  String    @id @default(uuid()) @db.Uuid
+  calendlyInviteeUri  String    @unique @map("calendly_invitee_uri")
+  calendlyEventUri    String?   @map("calendly_event_uri")
+  webhookEvent        String    @map("webhook_event")
+  inviteeName         String    @map("invitee_name")
+  inviteeEmail        String    @map("invitee_email")
+  inviteeTimezone     String?   @map("invitee_timezone")
+  eventName           String?   @map("event_name")
+  startTime           DateTime? @map("start_time") @db.Timestamptz
+  endTime             DateTime? @map("end_time") @db.Timestamptz
+  inviteeStatus       String    @default("active") @map("invitee_status")
+  cancelUrl           String?   @map("cancel_url")
+  rescheduleUrl       String?   @map("reschedule_url")
+  rescheduled         Boolean   @default(false) @map("rescheduled")
+  questionsAndAnswers Json?     @map("questions_and_answers")
+  guests              Json?     @map("guests")
+  rawPayload          Json      @map("raw_payload")
+  meetingUrl          String?   @map("meeting_url")
+  recallBotId         String?   @map("recall_bot_id")
+  recallRecordingId   String?   @map("recall_recording_id")
+  // pending → scheduled → live → processing → completed | failed | skipped
+  recordingStatus     String    @default("pending") @map("recording_status")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  transcript CalendlyBookingTranscript?
+
+  @@index([inviteeEmail])
+  @@index([startTime])
+  @@index([inviteeStatus])
+  @@index([recallBotId])
+  @@index([recordingStatus])
+  @@map("calendly_bookings")
+}
+
+/// Transcript captured by Recall.ai for a Calendly consultation booking
+model CalendlyBookingTranscript {
+  id                String   @id @default(uuid()) @db.Uuid
+  calendlyBookingId String   @unique @map("calendly_booking_id") @db.Uuid
+  recallRecordingId String   @map("recall_recording_id")
+  sentences         Json?    @db.JsonB
+  summary           String?
+  fetchedAt         DateTime @map("fetched_at") @db.Timestamptz
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  calendlyBooking CalendlyBooking @relation(fields: [calendlyBookingId], references: [id], onDelete: Cascade)
+
+  @@map("calendly_booking_transcripts")
+}
+
+/// Newsletter subscription
+model NewsletterSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  email     String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([email])
+  @@map("newsletter_subscriptions")
+}

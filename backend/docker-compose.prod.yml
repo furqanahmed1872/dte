@@ -1,0 +1,52 @@
+# Production overrides for backend docker-compose
+# Use: docker-compose -f docker-compose.yml -f docker-compose.prod.yml up
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: admin-backend-prod
+    container_name: admin-backend-prod
+    env_file:
+      - .env
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:3000/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.admin-backend-prod.rule: "Host(`api.peachstatecpa.com`)"
+      traefik.http.routers.admin-backend-prod.entrypoints: "web"
+      traefik.http.services.admin-backend-prod.loadbalancer.server.port: "3000"
+    networks:
+      - traefik
+      - db_net
+
+  bae-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: admin-backend-prod
+    container_name: admin-bae-worker-prod
+    env_file:
+      - .env
+    restart: unless-stopped
+    command: bun src/worker.ts
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'bun src/worker.ts' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    networks:
+      - traefik
+      - db_net
+
+networks:
+  traefik:
+    external: true
+  db_net:
+    external: true
